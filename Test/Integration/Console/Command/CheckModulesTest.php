@@ -50,6 +50,33 @@ class CheckModulesTest extends AbstractCommandTestCase
         $this->assertStringContainsString('No valid "modules" section', $commandTester->getDisplay());
     }
 
+    public function testSucceedsWhenOnlyDisabledModulesAreMissing(): void
+    {
+        $commandTester = $this->execute(['Magento_Store' => 1, 'Yireo_DisabledMissing' => 0]);
+
+        $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
+        $this->assertSame('', $commandTester->getDisplay());
+    }
+
+    public function testFailsWithInvalidEntry(): void
+    {
+        $commandTester = $this->execute(['Magento_Store' => ['invalid']]);
+
+        $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
+        $this->assertStringContainsString('Invalid entry in "modules" section', $commandTester->getDisplay());
+    }
+
+    public function testListsAllMissingModules(): void
+    {
+        $commandTester = $this->execute(['Yireo_MissingOne' => 1, 'Magento_Store' => 1, 'Yireo_MissingTwo' => 1]);
+
+        $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
+        $this->assertSame(
+            "Module does not exist: Yireo_MissingOne\nModule does not exist: Yireo_MissingTwo\n",
+            $commandTester->getDisplay()
+        );
+    }
+
     private function execute(mixed $modules): CommandTester
     {
         $command = Bootstrap::getObjectManager()->create(

@@ -204,6 +204,137 @@ class CleanModulesTest extends AbstractCommandTestCase
         $commandTester = $this->execute(false, ['--force' => true]);
 
         $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
+        $this->assertStringContainsString('No valid "modules" section', $commandTester->getDisplay());
+    }
+
+    public function testOptionsAreDefinedWithoutValues(): void
+    {
+        $definition = Bootstrap::getObjectManager()->get(CleanModules::class)->getDefinition();
+
+        foreach (['dry-run', 'remove', 'force'] as $optionName) {
+            $this->assertTrue($definition->hasOption($optionName), 'Option ' . $optionName);
+            $this->assertFalse($definition->getOption($optionName)->acceptValue(), 'Option ' . $optionName);
+        }
+    }
+
+    public function testMaximumNumberOfModulesIsAllowedWithoutForce(): void
+    {
+        $modules = [];
+        for ($i = 1; $i <= CleanModules::MAX_MODULES_WITHOUT_FORCE; $i++) {
+            $modules['Yireo_Missing' . $i] = 1;
+        }
+
+        $this->expectSavedModules(array_fill_keys(array_keys($modules), 0));
+
+        $commandTester = $this->execute($modules, [], ['interactive' => true], ['y']);
+
+        $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
+        $this->assertStringContainsString(
+            'Disable ' . CleanModules::MAX_MODULES_WITHOUT_FORCE . ' module(s) in app/etc/config.php? [y/N]',
+            $commandTester->getDisplay()
+        );
+    }
+
+    public function testForceDisablesCoreModule(): void
+    {
+        $this->expectSavedModules(['Magento_DoesNotExist' => 0]);
+
+        $commandTester = $this->execute(['Magento_DoesNotExist' => 1], ['--force' => true]);
+
+        $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
+        $this->assertStringContainsString('Disabled module: Magento_DoesNotExist', $commandTester->getDisplay());
+    }
+
+    public function testForceDisablesMoreThanMaximumNumberOfModules(): void
+    {
+        $modules = [];
+        for ($i = 0; $i <= CleanModules::MAX_MODULES_WITHOUT_FORCE; $i++) {
+            $modules['Yireo_Missing' . $i] = 1;
+        }
+
+        $this->expectSavedModules(array_fill_keys(array_keys($modules), 0));
+
+        $commandTester = $this->execute($modules, ['--force' => true]);
+
+        $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
+    }
+
+    public function testDryRunDoesNotAskForConfirmation(): void
+    {
+        $this->writer->expects($this->never())->method('saveConfig');
+
+        $commandTester = $this->execute(['Yireo_Missing' => 1], ['--dry-run' => true], ['interactive' => true]);
+
+        $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
+        $this->assertStringNotContainsString('[y/N]', $commandTester->getDisplay());
+        $this->assertStringContainsString('Dry run: app/etc/config.php was not modified', $commandTester->getDisplay());
+    }
+
+    public function testRemoveAsksRemoveConfirmation(): void
+    {
+        $this->writer->expects($this->never())->method('saveConfig');
+
+        $commandTester = $this->execute(['Yireo_Missing' => 1], ['--remove' => true], ['interactive' => true], ['n']);
+
+        $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
+        $this->assertStringContainsString(
+            'Remove 1 module(s) from app/etc/config.php? [y/N]',
+            $commandTester->getDisplay()
+        );
+        $this->assertStringContainsString('Aborted: app/etc/config.php was not modified', $commandTester->getDisplay());
+    }
+
+    public function testEmptyAnswerDefaultsToNo(): void
+    {
+        $this->writer->expects($this->never())->method('saveConfig');
+
+        $commandTester = $this->execute(['Yireo_Missing' => 1], [], ['interactive' => true], ['']);
+
+        $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
+        $this->assertSame([], $this->getBackupFiles());
+    }
+
+    public function testSafetyCheckRunsBeforeConfirmation(): void
+    {
+        $this->writer->expects($this->never())->method('saveConfig');
+
+        $commandTester = $this->execute(['Magento_DoesNotExist' => 1], [], ['interactive' => true], ['y']);
+
+        $this->assertStringNotContainsString('[y/N]', $commandTester->getDisplay());
+    }
+
+    public function testEscapesModuleNamesInOutput(): void
+    {
+        $moduleName = 'Yireo_Missing<info>Foo</info>';
+        $this->expectSavedModules([$moduleName => 0]);
+
+        $commandTester = $this->execute([$moduleName => 1], ['--force' => true]);
+
+        $display = $commandTester->getDisplay();
+        $this->assertStringContainsString('Module does not exist: ' . $moduleName, $display);
+        $this->assertStringContainsString('Disabled module: ' . $moduleName, $display);
+    }
+
+    public function testEscapesModuleNamesInRemoveOutput(): void
+    {
+        $moduleName = 'Yireo_Missing<comment>Foo</comment>';
+        $this->expectSavedModules([]);
+
+        $commandTester = $this->execute([$moduleName => 0], ['--remove' => true, '--force' => true]);
+
+        $this->assertStringContainsString('Removed module: ' . $moduleName, $commandTester->getDisplay());
+    }
+
+    public function testFailsWhenBackupFails(): void
+    {
+        unlink($this->configDirectory . '/config.php');
+        $this->writer->expects($this->never())->method('saveConfig');
+
+        $commandTester = $this->execute(['Yireo_Missing' => 1], ['--force' => true]);
+
+        $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
+        $this->assertStringNotContainsString('Disabled module', $commandTester->getDisplay());
+        $this->assertSame([], $this->getBackupFiles());
     }
 
     public function testFailsWhenWriteFails(): void
