@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.0.5] - 10 December 2026
+### Changed
+- `phpunit/phpunit` (^9.5|^10.5) is now a dev dependency, so the module's unit and integration tests can be run standalone
+
 ## [0.0.4] - 26 November 2026
 ### Added
 - Add --remove option to delete missing modules from config.php
