@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Yireo\CleanModules\Module;
 
-use Magento\Framework\App\DeploymentConfig;
 use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Component\ComponentRegistrarInterface;
 use UnexpectedValueException;
@@ -11,7 +10,7 @@ use UnexpectedValueException;
 class ModuleConfig
 {
     public function __construct(
-        private DeploymentConfig $deploymentConfig,
+        private ConfigFile $configFile,
         private ComponentRegistrarInterface $componentRegistrar
     ) {
     }
@@ -22,7 +21,7 @@ class ModuleConfig
      */
     public function getModules(): array
     {
-        $modules = $this->deploymentConfig->get('modules');
+        $modules = $this->configFile->load()['modules'] ?? null;
         if (!is_array($modules) || empty($modules)) {
             throw new UnexpectedValueException('No valid "modules" section found in app/etc/config.php');
         }

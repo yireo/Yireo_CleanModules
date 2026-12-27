@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Yireo\CleanModules\Console\Command;
 
+use Magento\Framework\Exception\FileSystemException;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Input\InputInterface;
@@ -30,7 +31,7 @@ class CheckModules extends Command
     {
         try {
             $missingModules = $this->moduleConfig->getMissingModules($this->moduleConfig->getModules());
-        } catch (UnexpectedValueException $exception) {
+        } catch (FileSystemException | UnexpectedValueException $exception) {
             $output->writeln('<error>' . OutputFormatter::escape($exception->getMessage()) . '</error>');
             return Command::FAILURE;
         }

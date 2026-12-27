@@ -3,15 +3,16 @@ declare(strict_types=1);
 
 namespace Yireo\CleanModules\Test\Integration\Console\Command;
 
-use Magento\Framework\App\DeploymentConfig;
-use Magento\Framework\App\DeploymentConfig\Reader;
-use Magento\Framework\App\DeploymentConfig\Writer;
+use Magento\Framework\App\DeploymentConfig\CommentParser;
+use Magento\Framework\App\DeploymentConfig\FileReader;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\Filesystem;
 use Magento\TestFramework\Helper\Bootstrap;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Yireo\CleanModules\Console\Command\CleanModules;
+use Yireo\CleanModules\Module\ConfigFile;
+use Yireo\CleanModules\Module\ModuleConfig;
 
 class CleanModulesWriterTest extends AbstractCommandTestCase
 {
@@ -49,7 +50,7 @@ class CleanModulesWriterTest extends AbstractCommandTestCase
 
     public function testDisableWritesConfigFileAndKeepsOtherSections(): void
     {
-        $commandTester = $this->execute(self::CONFIG['modules'], ['--force' => true]);
+        $commandTester = $this->execute(['--force' => true]);
 
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
 
@@ -65,7 +66,7 @@ class CleanModulesWriterTest extends AbstractCommandTestCase
 
     public function testRemoveDeletesEntriesFromConfigFile(): void
     {
-        $commandTester = $this->execute(self::CONFIG['modules'], ['--remove' => true, '--force' => true]);
+        $commandTester = $this->execute(['--remove' => true, '--force' => true]);
 
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
 
@@ -78,7 +79,7 @@ class CleanModulesWriterTest extends AbstractCommandTestCase
     {
         $original = (string)file_get_contents($this->configDirectory . '/config.php');
 
-        $this->execute(self::CONFIG['modules'], ['--force' => true]);
+        $this->execute(['--force' => true]);
 
         $backupFiles = glob($this->configDirectory . '/config.php.bak-*') ?: [];
         $this->assertCount(1, $backupFiles);
@@ -86,11 +87,24 @@ class CleanModulesWriterTest extends AbstractCommandTestCase
         $this->assertNotSame($original, file_get_contents($this->configDirectory . '/config.php'));
     }
 
+    public function testSubsequentCleanupKeepsBothBackups(): void
+    {
+        $original = file_get_contents($this->configDirectory . '/config.php');
+        self::assertSame(Command::SUCCESS, $this->execute(['--force' => true])->getStatusCode());
+        $disabled = file_get_contents($this->configDirectory . '/config.php');
+        self::assertSame(Command::SUCCESS, $this->execute(['--force' => true, '--remove' => true])->getStatusCode());
+
+        $backups = glob($this->configDirectory . '/config.php.bak-*') ?: [];
+        self::assertCount(2, $backups);
+        $contents = array_map('file_get_contents', $backups);
+        self::assertContains($original, $contents);
+        self::assertContains($disabled, $contents);
+    }
+
     /**
-     * @param array<string, int> $modules
      * @param array<string, mixed> $input
      */
-    private function execute(array $modules, array $input): CommandTester
+    private function execute(array $input): CommandTester
     {
         $objectManager = Bootstrap::getObjectManager();
         $directoryList = new DirectoryList(
@@ -99,16 +113,15 @@ class CleanModulesWriterTest extends AbstractCommandTestCase
         );
         $filesystem = $objectManager->create(Filesystem::class, ['directoryList' => $directoryList]);
 
-        $writer = $objectManager->create(Writer::class, [
-            'reader' => $objectManager->create(Reader::class, ['dirList' => $directoryList]),
+        $configFile = $objectManager->create(ConfigFile::class, [
+            'reader' => $objectManager->create(FileReader::class, ['dirList' => $directoryList]),
             'filesystem' => $filesystem,
-            'deploymentConfig' => $this->createMock(DeploymentConfig::class),
+            'comments' => $objectManager->create(CommentParser::class, ['filesystem' => $filesystem]),
         ]);
 
         $command = $objectManager->create(CleanModules::class, [
-            'moduleConfig' => $this->createModuleConfig($modules),
-            'writer' => $writer,
-            'filesystem' => $filesystem,
+            'moduleConfig' => $objectManager->create(ModuleConfig::class, ['configFile' => $configFile]),
+            'configFile' => $configFile,
         ]);
 
         $commandTester = new CommandTester($command);

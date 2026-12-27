@@ -3,41 +3,24 @@ declare(strict_types=1);
 
 namespace Yireo\CleanModules\Test\Integration\Console\Command;
 
-use Magento\Framework\App\DeploymentConfig\Writer;
-use Magento\Framework\App\Filesystem\DirectoryList;
-use Magento\Framework\Config\File\ConfigFilePool;
 use Magento\Framework\Console\CommandListInterface;
 use Magento\Framework\Exception\FileSystemException;
-use Magento\Framework\Filesystem;
 use Magento\Framework\Phrase;
 use Magento\TestFramework\Helper\Bootstrap;
 use PHPUnit\Framework\MockObject\MockObject;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Yireo\CleanModules\Console\Command\CleanModules;
+use Yireo\CleanModules\Module\ConfigFile;
 
 class CleanModulesTest extends AbstractCommandTestCase
 {
-    private string $configDirectory;
-
-    /** @var Writer&MockObject */
-    private Writer $writer;
+    /** @var ConfigFile&MockObject */
+    private ConfigFile $configFile;
 
     protected function setUp(): void
     {
-        $this->configDirectory = sys_get_temp_dir() . '/yireo-clean-modules-' . uniqid();
-        mkdir($this->configDirectory);
-        file_put_contents($this->configDirectory . '/config.php', "<?php return ['modules' => []];\n");
-        $this->writer = $this->createMock(Writer::class);
-    }
-
-    protected function tearDown(): void
-    {
-        foreach (glob($this->configDirectory . '/*') ?: [] as $file) {
-            unlink($file);
-        }
-
-        rmdir($this->configDirectory);
+        $this->configFile = $this->createMock(ConfigFile::class);
     }
 
     public function testCommandIsRegistered(): void
@@ -51,7 +34,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testDoesNothingWithoutMissingModules(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Magento_Store' => 1], ['--force' => true]);
 
@@ -62,7 +45,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testDryRunDoesNotWrite(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Magento_Store' => 1, 'Yireo_Missing' => 1], ['--dry-run' => true]);
 
@@ -73,7 +56,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testNonInteractiveWithoutForceAborts(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Yireo_Missing' => 1], [], ['interactive' => false]);
 
@@ -83,7 +66,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testDeclinedConfirmationAborts(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Yireo_Missing' => 1], [], ['interactive' => true], ['n']);
 
@@ -93,7 +76,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testConfirmationDisablesOnlyMissingModules(): void
     {
-        $this->expectSavedModules(['Magento_Store' => 1, 'Yireo_Missing' => 0, 'Yireo_Disabled' => 0]);
+        $this->expectSavedModules(['Yireo_Missing']);
 
         $commandTester = $this->execute(
             ['Magento_Store' => 1, 'Yireo_Missing' => 1, 'Yireo_Disabled' => 0],
@@ -107,21 +90,19 @@ class CleanModulesTest extends AbstractCommandTestCase
         $this->assertCount(1, $this->getBackupFiles());
     }
 
-    public function testForceDisablesMissingModulesAndCreatesBackup(): void
+    public function testForceReportsBackupPath(): void
     {
-        $this->expectSavedModules(['Magento_Store' => 1, 'Yireo_Missing' => 0]);
+        $this->expectSavedModules(['Yireo_Missing']);
 
         $commandTester = $this->execute(['Magento_Store' => 1, 'Yireo_Missing' => 1], ['--force' => true]);
 
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
-        $backupFiles = $this->getBackupFiles();
-        $this->assertCount(1, $backupFiles);
-        $this->assertFileEquals($this->configDirectory . '/config.php', $backupFiles[0]);
+        $this->assertStringContainsString('Backup written to: config.php.bak-test', $commandTester->getDisplay());
     }
 
     public function testRefusesToDisableCoreModuleWithoutForce(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Magento_DoesNotExist' => 1], [], ['interactive' => true], ['y']);
 
@@ -131,7 +112,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testRefusesToDisableTooManyModulesWithoutForce(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $modules = [];
         for ($i = 0; $i <= CleanModules::MAX_MODULES_WITHOUT_FORCE; $i++) {
@@ -146,7 +127,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testRemoveDeletesMissingModules(): void
     {
-        $this->expectSavedModules(['Magento_Store' => 1]);
+        $this->expectSavedModules(['Yireo_Missing', 'Yireo_OldMissing'], true);
 
         $commandTester = $this->execute(
             ['Magento_Store' => 1, 'Yireo_Missing' => 1, 'Yireo_OldMissing' => 0],
@@ -161,7 +142,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testRemoveKeepsExistingDisabledModules(): void
     {
-        $this->expectSavedModules(['Magento_Store' => 0]);
+        $this->expectSavedModules(['Yireo_Missing'], true);
 
         $commandTester = $this->execute(
             ['Magento_Store' => 0, 'Yireo_Missing' => 1],
@@ -173,7 +154,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testRemoveDryRunDoesNotWrite(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Yireo_OldMissing' => 0], ['--remove' => true, '--dry-run' => true]);
 
@@ -184,7 +165,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testRemoveRefusesCoreModuleWithoutForce(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(
             ['Magento_DoesNotExist' => 0],
@@ -199,7 +180,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testFailsWithInvalidConfig(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(false, ['--force' => true]);
 
@@ -224,7 +205,7 @@ class CleanModulesTest extends AbstractCommandTestCase
             $modules['Yireo_Missing' . $i] = 1;
         }
 
-        $this->expectSavedModules(array_fill_keys(array_keys($modules), 0));
+        $this->expectSavedModules(array_keys($modules));
 
         $commandTester = $this->execute($modules, [], ['interactive' => true], ['y']);
 
@@ -237,7 +218,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testForceDisablesCoreModule(): void
     {
-        $this->expectSavedModules(['Magento_DoesNotExist' => 0]);
+        $this->expectSavedModules(['Magento_DoesNotExist']);
 
         $commandTester = $this->execute(['Magento_DoesNotExist' => 1], ['--force' => true]);
 
@@ -252,7 +233,7 @@ class CleanModulesTest extends AbstractCommandTestCase
             $modules['Yireo_Missing' . $i] = 1;
         }
 
-        $this->expectSavedModules(array_fill_keys(array_keys($modules), 0));
+        $this->expectSavedModules(array_keys($modules));
 
         $commandTester = $this->execute($modules, ['--force' => true]);
 
@@ -261,7 +242,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testDryRunDoesNotAskForConfirmation(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Yireo_Missing' => 1], ['--dry-run' => true], ['interactive' => true]);
 
@@ -272,7 +253,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testRemoveAsksRemoveConfirmation(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Yireo_Missing' => 1], ['--remove' => true], ['interactive' => true], ['n']);
 
@@ -286,7 +267,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testEmptyAnswerDefaultsToNo(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Yireo_Missing' => 1], [], ['interactive' => true], ['']);
 
@@ -296,7 +277,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
     public function testSafetyCheckRunsBeforeConfirmation(): void
     {
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Magento_DoesNotExist' => 1], [], ['interactive' => true], ['y']);
 
@@ -306,7 +287,7 @@ class CleanModulesTest extends AbstractCommandTestCase
     public function testEscapesModuleNamesInOutput(): void
     {
         $moduleName = 'Yireo_Missing<info>Foo</info>';
-        $this->expectSavedModules([$moduleName => 0]);
+        $this->expectSavedModules([$moduleName]);
 
         $commandTester = $this->execute([$moduleName => 1], ['--force' => true]);
 
@@ -318,28 +299,28 @@ class CleanModulesTest extends AbstractCommandTestCase
     public function testEscapesModuleNamesInRemoveOutput(): void
     {
         $moduleName = 'Yireo_Missing<comment>Foo</comment>';
-        $this->expectSavedModules([]);
+        $this->expectSavedModules([$moduleName], true);
 
         $commandTester = $this->execute([$moduleName => 0], ['--remove' => true, '--force' => true]);
 
         $this->assertStringContainsString('Removed module: ' . $moduleName, $commandTester->getDisplay());
     }
 
-    public function testFailsWhenBackupFails(): void
+    public function testFailsWhenReadingTheOriginalFails(): void
     {
-        unlink($this->configDirectory . '/config.php');
-        $this->writer->expects($this->never())->method('saveConfig');
+        $this->configFile->method('getContents')->willThrowException(new FileSystemException(new Phrase('Missing')));
+        $this->configFile->expects($this->never())->method('save');
 
         $commandTester = $this->execute(['Yireo_Missing' => 1], ['--force' => true]);
 
         $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
         $this->assertStringNotContainsString('Disabled module', $commandTester->getDisplay());
-        $this->assertSame([], $this->getBackupFiles());
+        $this->assertStringNotContainsString('Backup written', $commandTester->getDisplay());
     }
 
     public function testFailsWhenWriteFails(): void
     {
-        $this->writer->method('saveConfig')->willThrowException(new FileSystemException(new Phrase('Not writable')));
+        $this->configFile->method('save')->willThrowException(new FileSystemException(new Phrase('Not writable')));
 
         $commandTester = $this->execute(['Yireo_Missing' => 1], ['--force' => true]);
 
@@ -348,13 +329,14 @@ class CleanModulesTest extends AbstractCommandTestCase
     }
 
     /**
-     * @param array<string, int> $modules
+     * @param string[] $modules
      */
-    private function expectSavedModules(array $modules): void
+    private function expectSavedModules(array $modules, bool $remove = false): void
     {
-        $this->writer->expects($this->once())
-            ->method('saveConfig')
-            ->with([ConfigFilePool::APP_CONFIG => ['modules' => $modules]], true);
+        $this->configFile->expects($this->once())
+            ->method('save')
+            ->with($modules, $remove, '')
+            ->willReturn('config.php.bak-test');
     }
 
     /**
@@ -369,15 +351,9 @@ class CleanModulesTest extends AbstractCommandTestCase
         array $inputs = []
     ): CommandTester {
         $objectManager = Bootstrap::getObjectManager();
-        $directoryList = new DirectoryList(
-            $this->configDirectory,
-            [DirectoryList::CONFIG => [DirectoryList::PATH => $this->configDirectory]]
-        );
-
         $command = $objectManager->create(CleanModules::class, [
             'moduleConfig' => $this->createModuleConfig($modules),
-            'writer' => $this->writer,
-            'filesystem' => $objectManager->create(Filesystem::class, ['directoryList' => $directoryList]),
+            'configFile' => $this->configFile,
         ]);
 
         $commandTester = new CommandTester($command);
@@ -385,13 +361,5 @@ class CleanModulesTest extends AbstractCommandTestCase
         $commandTester->execute($input, $options + ['decorated' => false]);
 
         return $commandTester;
-    }
-
-    /**
-     * @return string[]
-     */
-    private function getBackupFiles(): array
-    {
-        return glob($this->configDirectory . '/config.php.bak-*') ?: [];
     }
 }

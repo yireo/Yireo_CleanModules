@@ -3,11 +3,7 @@ declare(strict_types=1);
 
 namespace Yireo\CleanModules\Console\Command;
 
-use Magento\Framework\App\DeploymentConfig\Writer;
-use Magento\Framework\App\Filesystem\DirectoryList;
-use Magento\Framework\Config\File\ConfigFilePool;
 use Magento\Framework\Exception\FileSystemException;
-use Magento\Framework\Filesystem;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Helper\QuestionHelper;
@@ -16,6 +12,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ConfirmationQuestion;
 use UnexpectedValueException;
+use Yireo\CleanModules\Module\ConfigFile;
 use Yireo\CleanModules\Module\ModuleConfig;
 
 class CleanModules extends Command
@@ -24,9 +21,7 @@ class CleanModules extends Command
 
     public function __construct(
         private ModuleConfig $moduleConfig,
-        private Writer $writer,
-        private Filesystem $filesystem,
-        private ConfigFilePool $configFilePool,
+        private ConfigFile $configFile,
         ?string $name = null
     ) {
         parent::__construct($name);
@@ -36,7 +31,7 @@ class CleanModules extends Command
     {
         $this->setName('yireo:modules:clean');
         $this->setDescription('Disable (or remove) all modules in app/etc/config.php that do not exist');
-        $this->addOption('dry-run', null, InputOption::VALUE_NONE, 'Only show which modules would be disabled');
+        $this->addOption('dry-run', null, InputOption::VALUE_NONE, 'Only show which modules would be changed');
         $this->addOption(
             'remove',
             null,
@@ -55,8 +50,9 @@ class CleanModules extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         try {
+            $original = $this->configFile->getContents();
             $modules = $this->moduleConfig->getModules();
-        } catch (UnexpectedValueException $exception) {
+        } catch (FileSystemException | UnexpectedValueException $exception) {
             $output->writeln('<error>' . OutputFormatter::escape($exception->getMessage()) . '</error>');
             return Command::FAILURE;
         }
@@ -88,20 +84,10 @@ class CleanModules extends Command
             return Command::FAILURE;
         }
 
-        foreach ($missingModules as $moduleName) {
-            if ($remove) {
-                unset($modules[$moduleName]);
-                continue;
-            }
-
-            $modules[$moduleName] = 0;
-        }
-
         try {
-            $backupFile = $this->backupConfigFile();
+            $backupFile = $this->configFile->save($missingModules, $remove, $original);
             $output->writeln('Backup written to: ' . OutputFormatter::escape($backupFile));
-            $this->writer->saveConfig([ConfigFilePool::APP_CONFIG => ['modules' => $modules]], true);
-        } catch (FileSystemException $exception) {
+        } catch (FileSystemException | UnexpectedValueException $exception) {
             $output->writeln('<error>' . OutputFormatter::escape($exception->getMessage()) . '</error>');
             return Command::FAILURE;
         }
@@ -148,18 +134,5 @@ class CleanModules extends Command
         $question = new ConfirmationQuestion($text, false);
 
         return (bool)(new QuestionHelper())->ask($input, $output, $question);
-    }
-
-    /**
-     * @throws FileSystemException
-     */
-    private function backupConfigFile(): string
-    {
-        $configDirectory = $this->filesystem->getDirectoryWrite(DirectoryList::CONFIG);
-        $configFile = $this->configFilePool->getPath(ConfigFilePool::APP_CONFIG);
-        $backupFile = $configFile . '.bak-' . date('YmdHis');
-        $configDirectory->copyFile($configFile, $backupFile);
-
-        return $configDirectory->getAbsolutePath($backupFile);
     }
 }

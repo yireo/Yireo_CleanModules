@@ -3,12 +3,12 @@ declare(strict_types=1);
 
 namespace Yireo\CleanModules\Test\Unit\Module;
 
-use Magento\Framework\App\DeploymentConfig;
 use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Component\ComponentRegistrarInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use UnexpectedValueException;
+use Yireo\CleanModules\Module\ConfigFile;
 use Yireo\CleanModules\Module\ModuleConfig;
 
 class ModuleConfigTest extends TestCase
@@ -144,8 +144,8 @@ class ModuleConfigTest extends TestCase
      */
     private function createModuleConfig(mixed $modules, array $registeredModules = []): ModuleConfig
     {
-        $deploymentConfig = $this->createMock(DeploymentConfig::class);
-        $deploymentConfig->method('get')->with('modules')->willReturn($modules);
+        $configFile = $this->createStub(ConfigFile::class);
+        $configFile->method('load')->willReturn(['modules' => $modules]);
 
         $paths = [];
         foreach ($registeredModules as $moduleName) {
@@ -155,6 +155,6 @@ class ModuleConfigTest extends TestCase
         $componentRegistrar = $this->createMock(ComponentRegistrarInterface::class);
         $componentRegistrar->method('getPaths')->with(ComponentRegistrar::MODULE)->willReturn($paths);
 
-        return new ModuleConfig($deploymentConfig, $componentRegistrar);
+        return new ModuleConfig($configFile, $componentRegistrar);
     }
 }
