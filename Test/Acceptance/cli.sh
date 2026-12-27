@@ -8,13 +8,14 @@ fi
 
 sandbox=$(mktemp -d)
 trap 'rm -rf -- "$sandbox"' EXIT
-cp app/etc/{config,env}.php "$sandbox/"
+cp app/etc/{config.php,env.php,di.xml} "$sandbox/"
 cp app/etc/config.php "$sandbox/installation-config.php"
 export CLEAN_MODULES_TEST_CONFIG="$sandbox/config.php"
 unset MAGENTO_DC__OVERRIDE
 
 cat > "$sandbox/cli-bootstrap.php" <<'PHP'
 <?php
+$_SERVER['MAGE_DIRS']['base']['path'] = getcwd();
 $_SERVER['MAGE_DIRS']['etc']['path'] = __DIR__;
 PHP
 
@@ -42,7 +43,10 @@ expect() {
 }
 
 expect 1 yireo:modules:check
-grep -Fq 'Module does not exist: Yireo_CleanModulesAcceptanceMissing' <<< "$output"
+if ! grep -Fq 'Module does not exist: Yireo_CleanModulesAcceptanceMissing' <<< "$output"; then
+    printf 'Missing module not reported:\n%s\n' "$output" >&2
+    exit 1
+fi
 [[ $output != *Yireo_CleanModulesAcceptanceDisabled* ]]
 expect 0 yireo:modules:clean --dry-run --remove
 grep -Fq 'Module does not exist: Yireo_CleanModulesAcceptanceDisabled' <<< "$output"
