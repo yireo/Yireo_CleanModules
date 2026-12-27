@@ -30,6 +30,7 @@ class ConfigFile
     {
         $directory = $this->filesystem->getDirectoryRead(DirectoryList::CONFIG);
         $this->invalidate($directory->getAbsolutePath($this->getFilename()));
+        /** @var mixed $data FileReader returns the PHP file's value without validating its type. */
         $data = $this->reader->load(ConfigFilePool::APP_CONFIG);
         if (!is_array($data)) {
             throw new UnexpectedValueException('Invalid app/etc/config.php');
@@ -90,6 +91,7 @@ class ConfigFile
     private function assertUnchanged(string $path, string $original): void
     {
         clearstatcache(true, $path);
+        // phpcs:ignore Magento2.Functions.DiscouragedFunction -- Magento's file driver cannot check for symlinks.
         if (is_link($path)) {
             throw new UnexpectedValueException('Refusing to replace a symlinked app/etc/config.php');
         }

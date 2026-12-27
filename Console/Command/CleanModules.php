@@ -27,7 +27,7 @@ class CleanModules extends Command
         parent::__construct($name);
     }
 
-    protected function configure()
+    protected function configure(): void
     {
         $this->setName('yireo:modules:clean');
         $this->setDescription('Disable (or remove) all modules in app/etc/config.php that do not exist');

@@ -103,6 +103,18 @@ class CleanConfigFileTest extends TestCase
         self::assertSame([], glob($this->path . '/config.php.tmp-*'));
     }
 
+    public function testLeavesSymlinkedConfigAlone(): void
+    {
+        rename($this->path . '/config.php', $this->path . '/target.php');
+        symlink($this->path . '/target.php', $this->path . '/config.php');
+        $command = $this->createCommand();
+
+        self::assertSame(1, $command->execute(['--force' => true]));
+        self::assertStringContainsString('Refusing to replace a symlinked', $command->getDisplay());
+        self::assertSame($this->path . '/target.php', readlink($this->path . '/config.php'));
+        self::assertSame(self::ORIGINAL, file_get_contents($this->path . '/target.php'));
+    }
+
     private function createCommand(?callable $duringDiscovery = null, ?File $driver = null): CommandTester
     {
         $dirs = new DirectoryList($this->path, [DirectoryList::CONFIG => [DirectoryList::PATH => $this->path]]);

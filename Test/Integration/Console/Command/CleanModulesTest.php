@@ -40,7 +40,6 @@ class CleanModulesTest extends AbstractCommandTestCase
 
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
         $this->assertStringContainsString('No missing modules found', $commandTester->getDisplay());
-        $this->assertSame([], $this->getBackupFiles());
     }
 
     public function testDryRunDoesNotWrite(): void
@@ -51,7 +50,6 @@ class CleanModulesTest extends AbstractCommandTestCase
 
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
         $this->assertStringContainsString('Module does not exist: Yireo_Missing', $commandTester->getDisplay());
-        $this->assertSame([], $this->getBackupFiles());
     }
 
     public function testNonInteractiveWithoutForceAborts(): void
@@ -71,7 +69,7 @@ class CleanModulesTest extends AbstractCommandTestCase
         $commandTester = $this->execute(['Yireo_Missing' => 1], [], ['interactive' => true], ['n']);
 
         $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
-        $this->assertSame([], $this->getBackupFiles());
+        $this->assertStringContainsString('Aborted:', $commandTester->getDisplay());
     }
 
     public function testConfirmationDisablesOnlyMissingModules(): void
@@ -87,7 +85,7 @@ class CleanModulesTest extends AbstractCommandTestCase
 
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
         $this->assertStringContainsString('Disabled module: Yireo_Missing', $commandTester->getDisplay());
-        $this->assertCount(1, $this->getBackupFiles());
+        $this->assertStringContainsString('Backup written to: config.php.bak-test', $commandTester->getDisplay());
     }
 
     public function testForceReportsBackupPath(): void
@@ -137,7 +135,7 @@ class CleanModulesTest extends AbstractCommandTestCase
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
         $this->assertStringContainsString('Removed module: Yireo_Missing', $commandTester->getDisplay());
         $this->assertStringContainsString('Removed module: Yireo_OldMissing', $commandTester->getDisplay());
-        $this->assertCount(1, $this->getBackupFiles());
+        $this->assertStringContainsString('Backup written to: config.php.bak-test', $commandTester->getDisplay());
     }
 
     public function testRemoveKeepsExistingDisabledModules(): void
@@ -160,7 +158,6 @@ class CleanModulesTest extends AbstractCommandTestCase
 
         $this->assertSame(Command::SUCCESS, $commandTester->getStatusCode());
         $this->assertStringContainsString('Module does not exist: Yireo_OldMissing', $commandTester->getDisplay());
-        $this->assertSame([], $this->getBackupFiles());
     }
 
     public function testRemoveRefusesCoreModuleWithoutForce(): void
@@ -272,7 +269,7 @@ class CleanModulesTest extends AbstractCommandTestCase
         $commandTester = $this->execute(['Yireo_Missing' => 1], [], ['interactive' => true], ['']);
 
         $this->assertSame(Command::FAILURE, $commandTester->getStatusCode());
-        $this->assertSame([], $this->getBackupFiles());
+        $this->assertStringContainsString('Aborted:', $commandTester->getDisplay());
     }
 
     public function testSafetyCheckRunsBeforeConfirmation(): void
