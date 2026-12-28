@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 28 December 2026
+### Changed
+- BREAKING: `ModuleConfig` and `CleanModules` now take a `ConfigFile` dependency; manual instantiations and argument overrides must be updated
+- Detection now reads the module list from `app/etc/config.php` instead of the merged deployment configuration, so runtime overrides no longer cause unrelated settings to be persisted
+- `yireo:modules:clean` replaces `app/etc/config.php` atomically: unrelated settings are preserved, a unique private backup is created first, and the write is refused if the file changed in the meantime or is a symlink
+- `--dry-run` now previews removals as well as disabling; combine `--dry-run --remove` to preview removal
+
+### Fixed
+- A failed write could leave an incomplete `app/etc/config.php`
+- Read and write failures are now reported as command errors with exit code 1 instead of an unhandled exception
+
+### Added
+- README documents exit codes, requirements, recovery from a backup and verification steps
+
 ## [0.0.5] - 10 December 2026
 ### Changed
 - `phpunit/phpunit` (^9.5|^10.5) is now a dev dependency, so the module's unit and integration tests can be run standalone
